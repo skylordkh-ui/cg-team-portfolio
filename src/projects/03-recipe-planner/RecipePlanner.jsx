@@ -121,6 +121,10 @@ export default function RecipePlanner() {
   const [newTime, setNewTime] = useState('15 min');
   const [newIngredients, setNewIngredients] = useState('');
   const [newSteps, setNewSteps] = useState('');
+  const [onlineQuery, setOnlineQuery] = useState('');
+  const [onlineLoading, setOnlineLoading] = useState(false);
+  const [onlineStatus, setOnlineStatus] = useState('');
+  const [onlineResults, setOnlineResults] = useState([]);
 
   useEffect(() => {
     try {
@@ -158,6 +162,56 @@ export default function RecipePlanner() {
     }
     return items;
   }, [recipes, mealPlan]);
+
+  const handleSearchOnline = async (e) => {
+    e.preventDefault();
+    const q = onlineQuery.trim();
+    if (!q) return;
+    setOnlineLoading(true);
+    setOnlineStatus('');
+    try {
+      const res = await fetch(
+        `https://www.themealdb.com/api/json/v1/1/search.php?s=${encodeURIComponent(q)}`
+      );
+      const data = await res.json();
+      const meals = data.meals || [];
+      if (meals.length === 0) {
+        setOnlineStatus(`No online recipes found for "${q}".`);
+        setOnlineLoading(false);
+        return;
+      }
+
+      const imported = meals.slice(0, 6).map((m) => {
+        const ingredients = [];
+        for (let i = 1; i <= 20; i++) {
+          const ing = m[`strIngredient${i}`]?.trim();
+          const meas = m[`strMeasure${i}`]?.trim();
+          if (ing) ingredients.push(meas ? `${meas} ${ing}` : ing);
+        }
+        const steps = (m.strInstructions || '')
+          .split(/\r?\n/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+
+        return {
+          id: `mealdb-${m.idMeal}`,
+          name: m.strMeal,
+          tag: m.strCategory || 'Online',
+          time: '25 min',
+          ingredients: ingredients.length ? ingredients : ['See instructions'],
+          steps: steps.length ? steps : ['Follow standard preparation.'],
+        };
+      });
+
+      setOnlineResults(imported);
+      setOnlineStatus(`Found ${imported.length} recipes for "${q}". Pick the ones you want:`);
+      setOnlineQuery('');
+    } catch {
+      setOnlineStatus('Could not reach TheMealDB. Please try again.');
+    } finally {
+      setOnlineLoading(false);
+    }
+  };
 
   const handleAddRecipe = (e) => {
     e.preventDefault();
@@ -294,6 +348,94 @@ export default function RecipePlanner() {
               );
             })}
           </div>
+        </div>
+
+        {/* Online Recipe Search (TheMealDB) */}
+        <div className="space-y-4 rounded-2xl border border-gray-800 bg-[#111827]/60 p-4">
+          <form
+            onSubmit={handleSearchOnline}
+            className="flex flex-col gap-3 sm:flex-row sm:items-center"
+          >
+            <input
+              type="text"
+              value={onlineQuery}
+              onChange={(e) => setOnlineQuery(e.target.value)}
+              placeholder="Find real recipes online (e.g. Chicken, Pasta, Curry)..."
+              className="flex-1 rounded-xl border border-gray-800 bg-[#0a0a0f] px-3.5 py-2 text-sm text-white placeholder-gray-500 focus:border-[#facc15] focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={onlineLoading}
+              className="rounded-xl bg-[#facc15] px-5 py-2 text-xs font-bold text-[#0a0a0f] hover:bg-[#fde047] disabled:opacity-50"
+            >
+              {onlineLoading ? 'Searching...' : 'Search Online'}
+            </button>
+            {onlineResults.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOnlineResults([]);
+                  setOnlineStatus('');
+                }}
+                className="text-xs text-gray-400 hover:text-white"
+              >
+                Clear Results
+              </button>
+            )}
+          </form>
+
+          {onlineStatus && (
+            <p className="text-xs font-medium text-[#facc15]">{onlineStatus}</p>
+          )}
+
+          {onlineResults.length > 0 && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {onlineResults.map((item) => {
+                const alreadySaved = recipes.some((r) => r.id === item.id);
+                return (
+                  <div
+                    key={item.id}
+                    className="flex flex-col justify-between rounded-xl border border-gray-800 bg-[#0a0a0f]/80 p-3.5"
+                  >
+                    <div>
+                      <span className="text-[11px] font-semibold text-[#facc15]">
+                        {item.tag}
+                      </span>
+                      <h3 className="mt-0.5 text-sm font-bold text-white">
+                        {item.name}
+                      </h3>
+                      <p className="mt-1 text-xs text-gray-400">
+                        {item.ingredients.length} ingredients
+                      </p>
+                    </div>
+                    <div className="mt-3 flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setViewingRecipe(item)}
+                        className="flex-1 rounded-lg border border-gray-700 py-1.5 text-xs font-semibold text-gray-200 hover:border-[#facc15]"
+                      >
+                        Preview
+                      </button>
+                      <button
+                        type="button"
+                        disabled={alreadySaved}
+                        onClick={() =>
+                          setRecipes((prev) => [item, ...prev])
+                        }
+                        className={`flex-1 rounded-lg py-1.5 text-xs font-bold ${
+                          alreadySaved
+                            ? 'bg-emerald-500/20 text-emerald-300'
+                            : 'bg-[#facc15] text-[#0a0a0f] hover:bg-[#fde047]'
+                        }`}
+                      >
+                        {alreadySaved ? '✓ Saved' : '+ Save'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Main Content: Recipes + Grocery List */}
